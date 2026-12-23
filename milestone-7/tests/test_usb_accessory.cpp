@@ -19,6 +19,7 @@
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
+#include <string>
 
 using namespace nbt;
 
@@ -219,12 +220,12 @@ static void endSession() {
 }
 
 static void testBridge() {
-    const char* dir = "/tmp/nbt_usbacc_dev";
-    const char* link = "/tmp/nbt_usbacc_dev/oap12";
-    int rc = system("rm -rf /tmp/nbt_usbacc_dev && mkdir -p /tmp/nbt_usbacc_dev");
+    const char* dir = "nbt_usbacc_dev";
+    const char* link = "nbt_usbacc_dev/oap12";
+    int rc = system("rm -rf nbt_usbacc_dev && mkdir -p nbt_usbacc_dev");
     assert(rc == 0);
     // An aoap-switch node that is a plain file: the switch fails (no devctl here) and is not retried.
-    FILE* f = fopen("/tmp/nbt_usbacc_dev/android01", "w");
+    FILE* f = fopen("nbt_usbacc_dev/android01", "w");
     assert(f);
     fclose(f);
     int phone = openPhone(link);
@@ -235,7 +236,7 @@ static void testBridge() {
     int s = sessionFd();
     assert(s >= 0);
     assert(usb.phonePresent());
-    unlink("/tmp/nbt_usbacc_dev/android01");   // from here on only oap12 says a phone is plugged in
+    unlink("nbt_usbacc_dev/android01");   // from here on only oap12 says a phone is plugged in
 
     // Head unit -> phone, written in pieces that split headers: arrives byte-exact.
     uint8_t out[12 + 8 + 0x40];
@@ -317,9 +318,9 @@ static void testBridge() {
 // write() on /dev/oap. When the session ends, the bridge must still be ended (writer interrupted) and reaped, or
 // no USB session could ever start again.
 static void testStalledWriter() {
-    const char* dir = "/tmp/nbt_usbacc_stall";
-    const char* link = "/tmp/nbt_usbacc_stall/oap21";
-    int rc = system("rm -rf /tmp/nbt_usbacc_stall && mkdir -p /tmp/nbt_usbacc_stall");
+    const char* dir = "nbt_usbacc_stall";
+    const char* link = "nbt_usbacc_stall/oap21";
+    int rc = system("rm -rf nbt_usbacc_stall && mkdir -p nbt_usbacc_stall");
     assert(rc == 0);
     int phone = openPhone(link);   // never read: the pty fills up and the bridge's write() blocks
     int base = sessions();
@@ -359,11 +360,11 @@ static void testStalledWriter() {
 // Item 5: an accessory node that cannot be opened yet (driver not ready, or held by another client) is retried and
 // the failures do not use up the sessions of that plug-in.
 static void testOpenRetries() {
-    const char* dir = "/tmp/nbt_usbacc_retry";
-    const char* link = "/tmp/nbt_usbacc_retry/oap33";
-    int rc = system("rm -rf /tmp/nbt_usbacc_retry && mkdir -p /tmp/nbt_usbacc_retry");
+    const char* dir = "nbt_usbacc_retry";
+    const char* link = "nbt_usbacc_retry/oap33";
+    int rc = system("rm -rf nbt_usbacc_retry && mkdir -p nbt_usbacc_retry");
     assert(rc == 0);
-    assert(symlink("/tmp/nbt_usbacc_retry/not-there-yet", link) == 0);   // listed by readdir, open() fails
+    assert(symlink("not-there-yet", link) == 0);   // listed by readdir, open() fails
     int base = sessions();
     UsbAccessory usb(&onConnect, NULL, &owner, NULL, dir);
     assert(usb.start());
@@ -371,8 +372,8 @@ static void testOpenRetries() {
     assert(sessions() == base);
     assert(usb.phonePresent());
     // The driver comes up: same node name, swapped atomically so the watcher never sees it missing.
-    int phone = openPhone("/tmp/nbt_usbacc_retry/tmp");
-    assert(rename("/tmp/nbt_usbacc_retry/tmp", link) == 0);
+    int phone = openPhone("nbt_usbacc_retry/tmp");
+    assert(rename("nbt_usbacc_retry/tmp", link) == 0);
     assert(waitSessions(base + 1, 3.0));
     usb.stop();
     endSession();
@@ -395,11 +396,11 @@ static int countLines(const char* path, const char* needle) {
 // Item 5: an aoap-switch node whose switch fails (here: no devctl on the host) is retried a second apart, up to
 // 5 times, instead of once for the whole plug-in. After that it no longer holds wireless off.
 static void testSwitchRetries() {
-    const char* dir = "/tmp/nbt_usbacc_switch";
-    const char* log = "/tmp/nbt_usbacc_switch.log";
-    int rc = system("rm -rf /tmp/nbt_usbacc_switch && mkdir -p /tmp/nbt_usbacc_switch");
+    const char* dir = "nbt_usbacc_switch";
+    const char* log = "nbt_usbacc_switch.log";
+    int rc = system("rm -rf nbt_usbacc_switch && mkdir -p nbt_usbacc_switch");
     assert(rc == 0);
-    FILE* f = fopen("/tmp/nbt_usbacc_switch/android05", "w");
+    FILE* f = fopen("nbt_usbacc_switch/android05", "w");
     assert(f);
     fclose(f);
     int saved = dup(1);
@@ -448,6 +449,9 @@ static void testUsbDirectSetting() {
 
 int main() {
     setvbuf(stdout, NULL, _IONBF, 0);   // the daemon log lines interleave with the asserts
+    // A folder of its own, so two test runs at the same time do not share the fake /dev. The paths below are relative to it.
+    char root[] = "/tmp/nbt_usbacc_XXXXXX";
+    assert(mkdtemp(root) && chdir(root) == 0);
     testUsbSetting();
     testUsbDirectSetting();
     testHeader();
@@ -457,6 +461,8 @@ int main() {
     testStalledWriter();
     testOpenRetries();
     testSwitchRetries();
+    assert(chdir("/") == 0);
+    assert(system((std::string("rm -rf ") + root).c_str()) == 0);
     printf("test_usb_accessory: all passed\n");
     return 0;
 }

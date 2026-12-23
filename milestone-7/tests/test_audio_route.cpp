@@ -43,8 +43,12 @@ static bool waitFor(volatile int* v, int want, int seconds) {
 }
 
 int main() {
-    const char* fake = "/tmp/nbt_fake_audioconn.sh";
-    const char* counter = "/tmp/nbt_fake_audioconn.n";
+    // A folder of its own, so two test runs at the same time do not share the script and its counter.
+    char dir[] = "/tmp/nbt_audioconn_XXXXXX";
+    assert(mkdtemp(dir));
+    char fake[64], counter[64];
+    snprintf(fake, sizeof(fake), "%s/audioconn.sh", dir);
+    snprintf(counter, sizeof(counter), "%s/calls", dir);
     setenv("NBT_AUDIOCONN", fake, 1);
 
     // 1) refused once, granted on attempt 2: callback runs once with our user pointer.
@@ -131,6 +135,7 @@ int main() {
 
     unlink(fake);
     unlink(counter);
+    rmdir(dir);
     printf("test_audio_route OK\n");
     return 0;
 }
