@@ -392,12 +392,19 @@ static void testConsumer() {
     sendStatus(0x52, 0x00, 0x440, kOpStatus, &next[0], next.size(), 0x2022);
     assert(g_fixes.size() == 2);
 
-    // Back to a 3D fix: positions go on.
-    std::vector<uint8_t> back = statusAt(0x058d);
-    sendCarStatus(&back[0], back.size());
+    // With NBT_GPS_ACCEPT_LOW=1 the same status lets a good fix (GPSFix 4, HDOP 0.8) through.
+    gps.setAcceptLow(true);
     next = tick(42);
     sendStatus(0x52, 0x00, 0x440, kOpStatus, &next[0], next.size(), 0x2022);
     assert(g_fixes.size() == 3);
+    gps.setAcceptLow(false);
+
+    // Back to a 3D fix: positions go on.
+    std::vector<uint8_t> back = statusAt(0x058d);
+    sendCarStatus(&back[0], back.size());
+    next = tick(43);
+    sendStatus(0x52, 0x00, 0x440, kOpStatus, &next[0], next.size(), 0x2022);
+    assert(g_fixes.size() == 4);
 }
 
 static void testPositionUsable() {
@@ -418,6 +425,40 @@ static void testPositionUsable() {
     assert(!positionUsable(true, s, 1000, 1000));
     s.receiver = 2;
     assert(!positionUsable(true, s, 1000, 1000));
+}
+
+static void testPositionUsableLow() {
+    CarGpsStatus s;
+    assert(decodeCarGpsStatus(kStatusCapture, sizeof(kStatusCapture), s));
+    CarFix f;
+    memset(&f, 0, sizeof(f));
+    f.ext = true;
+    f.gpsFix = 4;
+    f.hdop = 8;
+    s.receiver = 0;
+    assert(positionUsableLow(true, s, 1000, 1000, f));
+    assert(!positionUsableLow(false, s, 1000, 1000, f));
+    assert(positionUsableLow(true, s, 1000, 1000 + kCarStatusMaxAgeMs, f));
+    assert(!positionUsableLow(true, s, 1000, 1000 + kCarStatusMaxAgeMs + 1, f));
+    // HDOP: 0 is "none", 20 the limit.
+    f.hdop = 0;
+    assert(!positionUsableLow(true, s, 1000, 1000, f));
+    f.hdop = 20;
+    assert(positionUsableLow(true, s, 1000, 1000, f));
+    f.hdop = 21;
+    assert(!positionUsableLow(true, s, 1000, 1000, f));
+    f.hdop = 8;
+    f.gpsFix = 3;
+    assert(!positionUsableLow(true, s, 1000, 1000, f));
+    f.gpsFix = 4;
+    f.ext = false;
+    assert(!positionUsableLow(true, s, 1000, 1000, f));
+    f.ext = true;
+    s.receiver = kReceiverNoFix;
+    assert(!positionUsableLow(true, s, 1000, 1000, f));
+    s.receiver = 2;
+    assert(!positionUsableLow(true, s, 1000, 1000, f));
+    assert(!parseGpsAcceptLow(NULL) && !parseGpsAcceptLow("") && !parseGpsAcceptLow("0") && parseGpsAcceptLow("1"));
 }
 
 static void testSatellitesUsed() {
@@ -849,6 +890,7 @@ int main() {
     testStatusFilter();
     testConsumer();
     testPositionUsable();
+    testPositionUsableLow();
     testSatellitesUsed();
     testAccuracyOverride();
     testAccuracyFromHdop();

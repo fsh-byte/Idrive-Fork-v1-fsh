@@ -53,6 +53,7 @@
 //
 // The decode and the filters are pure: host-tested in tests/test_car_gps.cpp.
 //   NBT_GPS_ACCURACY_M=n   a fixed accuracy for every fix, in metres, 2..499, instead of the one from HDOP
+//   NBT_GPS_ACCEPT_LOW=1   also send positions while the receiver reports 0 (positionUsableLow)
 
 #include "aa_sensor_msg.hpp"
 #include "car/geoid.hpp"
@@ -370,6 +371,19 @@ inline bool positionUsable(bool haveStatus, const CarGpsStatus& s, uint32_t stat
     return haveStatus && nowMs - statusMs <= kCarStatusMaxAgeMs && s.receiver == kReceiver3dFix;
 }
 
+// NBT_GPS_ACCEPT_LOW=1 (#490): some cars report receiver 0 (time only or 2D) for part of a drive while the fix itself still
+// looks good. Off by default. A position then also passes with receiver 0, but only when its own fields say the fix is good:
+// GPSFix as seen parked with a fix (4; the other values are unknown) and a usable HDOP of at most 2.0. Receiver 3 (no fix)
+// never passes. The limit is a choice, not a measurement.
+const uint8_t kGpsFixGood = 4;
+const uint8_t kLowQualityHdopMaxRaw = 20;
+inline bool positionUsableLow(bool haveStatus, const CarGpsStatus& s, uint32_t statusMs, uint32_t nowMs, const CarFix& f) {
+    return haveStatus && nowMs - statusMs <= kCarStatusMaxAgeMs && s.receiver == 0 && f.ext && f.gpsFix == kGpsFixGood &&
+           f.hdop >= 1 && f.hdop <= kLowQualityHdopMaxRaw;
+}
+inline bool parseGpsAcceptLow(const char* v) { return v && atoi(v) == 1; }
+inline bool readGpsAcceptLow() { return parseGpsAcceptLow(getenv("NBT_GPS_ACCEPT_LOW")); }
+
 // SatelliteStatus::used from a status: what the car says, except that no fix means none. A value the sender cannot produce
 // (it caps at 14; a negative count would come out as a large byte) counts as none too.
 inline uint32_t satellitesUsed(const CarGpsStatus& s) {
@@ -485,6 +499,8 @@ public:
     // room for the route.
     bool attach(most::Client& client, uint32_t accuracyOverrideE3, LocationCb cb, SatellitesCb satCb, CompassCb compassCb,
                 void* user);
+    // Before attach(). See positionUsableLow().
+    void setAcceptLow(bool on) { acceptLow_ = on; }
 
 private:
     static void fixTramp(const most::View& m, void* self);
@@ -501,8 +517,9 @@ private:
     bool haveStatus_;
     CarGpsStatus status_;
     uint32_t statusMs_;         // when the newest status changed
-    int usableLogged_;          // -1 not yet, else the last positionUsable() result logged
+    int usableLogged_;          // -1 not yet, else the last usable-or-not result logged
     uint32_t accuracyOverrideE3_;
+    bool acceptLow_;
     LocationCb cb_;
     SatellitesCb satCb_;
     CompassCb compassCb_;

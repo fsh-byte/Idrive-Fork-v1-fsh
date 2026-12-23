@@ -3084,6 +3084,7 @@ int main(int argc, char* argv[]) {
         printf("[Main] car clock route failed: the cluster clock uses the system time (UTC).\n");
     if (!g_most.requireConsumer("volume", g_carVolume.attach(g_most, &onCarVolume, NULL)))
         printf("[Main] car volume input failed to start.\n");
+    g_gps.setAcceptLow(nbt::car::readGpsAcceptLow());   // before attach(); NBT_GPS_ACCEPT_LOW=1 (#490)
     if (nbt::phoneGpsEnabled()) {
         const char* pg = getenv("NBT_PHONE_GPS");
         printf("[Main] Use Phone GPS on (%s): the car's GPS and heading are not read; the phone uses its own GPS, "

@@ -11,8 +11,8 @@ namespace nbt {
 namespace car {
 
 CarGps::CarGps()
-    : haveStatus_(false), statusMs_(0), usableLogged_(-1), accuracyOverrideE3_(0), cb_(NULL), satCb_(NULL), compassCb_(NULL),
-      user_(NULL) {
+    : haveStatus_(false), statusMs_(0), usableLogged_(-1), accuracyOverrideE3_(0), acceptLow_(false), cb_(NULL), satCb_(NULL),
+      compassCb_(NULL), user_(NULL) {
     memset(&status_, 0, sizeof(status_));
 }
 
@@ -113,9 +113,13 @@ void CarGps::onFix(const most::View& m) {
             printf("[GPS] fix #%u %s (%u-byte payload, no extra fields)\n", r.fixNo, nbt::logPosition(f.lat_e7, f.lon_e7).c_str(),
                    (unsigned)m.len);
     }
-    const bool usable = positionUsable(haveStatus_, status_, statusMs_, m.rxMs);
+    const bool full = positionUsable(haveStatus_, status_, statusMs_, m.rxMs);
+    const bool usable = full || (acceptLow_ && positionUsableLow(haveStatus_, status_, statusMs_, m.rxMs, f));
     if ((int)usable != usableLogged_) {
-        if (usable)
+        if (usable && !full)
+            printf("[GPS] position goes to the phone: receiver=%u, fix=%u hdop=%u (NBT_GPS_ACCEPT_LOW=1)\n", status_.receiver,
+                   f.gpsFix, f.hdop);
+        else if (usable)
             printf("[GPS] position goes to the phone: 3D fix, %u satellites\n", status_.satsUsed);
         else if (!haveStatus_)
             printf("[GPS] position held back: no status from %02X/%02X fkt %03X yet\n", kCarStatusFBlock, kCarStatusInst,
